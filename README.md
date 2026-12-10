@@ -22,7 +22,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-El archivo entrenado original best.pt debe estar junto a sistema_epp.py. Si aún no está incluido en el repositorio, solicitarlo al grupo. No utilizar un modelo genérico en su lugar.
+El archivo entrenado original `best.pt` ya está incluido en el repositorio, junto a `sistema_epp.py`. No es necesario descargar el dataset ni entrenar nuevamente.
 
 ## Ejecutar
 
@@ -61,3 +61,15 @@ Utilizamos Roboflow para preparar las seis clases y Google Colab para entrenar Y
 ## Limitaciones
 
 La confianza de una detección no equivale a la precisión general del modelo. El programa utiliza la detección de mayor confianza por clase en la imagen y no comprueba a qué persona pertenece cada objeto ni su correcta colocación. Es una herramienta académica de apoyo; la autorización de ingreso corresponde al instructor.
+
+## Verificación de la entrega
+
+Consultar [protocolo de pruebas](evidencias/PRUEBAS.md) y [reporte ilustrativo](evidencias/reporte_ejemplo.csv). El reporte contiene datos ficticios, no resultados de personas reales.
+
+Para probar únicamente el detector, cerrar primero la interfaz y ejecutar:
+
+```powershell
+.\.venv\Scripts\yolo.exe detect predict model=best.pt source=0 show=True
+```
+
+[Documentación oficial de inferencia](https://docs.ultralytics.com/modes/predict/).

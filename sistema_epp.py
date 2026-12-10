@@ -9,7 +9,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from uuid import uuid4
 
 import cv2
@@ -20,6 +20,7 @@ BASE = Path(__file__).resolve().parent
 CLASES = {'CASCO':'Casco', 'PROTECCION_AUDITIVA':'Protección auditiva',
           'LENTES':'Lentes', 'GUANTES':'Guantes', 'MAMELUCO':'Mameluco',
           'BOTAS':'Calzado de seguridad'}
+PERU = timezone(timedelta(hours=-5))
 CAMARA = 0
 REGISTRO = BASE / "reportes" / "registro_epp.csv"
 
@@ -80,6 +81,8 @@ class Sistema:
             res = tk.Label(tabla,text='Sin lectura',width=15,anchor='w')
             res.grid(row=i,column=2)
             self.filas[clave]=(conf,res)
+        self.fecha_label = ttk.Label(der, text='Fecha de captura: —')
+        self.fecha_label.pack(fill='x', pady=(6,0))
         self.resumen = ttk.Label(der,text='Sin evaluación',wraplength=370)
         self.resumen.pack(fill='x',pady=12)
         self.guardar = ttk.Button(der,text='Capturar y registrar evaluación',command=self.registrar,state='disabled')
@@ -88,7 +91,7 @@ class Sistema:
         self.contador = ttk.Label(der, text='')
         self.contador.pack(fill='x', pady=(6,2))
         ttk.Button(der,text='Abrir registro general',command=self.abrir_registro).pack(fill='x',pady=3)
-        ttk.Button(der,text='Exportar reporte final CSV',command=self.exportar).pack(fill='x',pady=3)
+        ttk.Button(der,text='Exportar reporte CSV / Excel',command=self.exportar).pack(fill='x',pady=3)
         self.actualizar_contador()
         ttk.Label(der,text='60 % o más: aceptable | 40–59.9 %: revisar\nMenos de 40 %: no confirmado',wraplength=370).pack(pady=10)
         ttk.Label(der,text='La autorización de ingreso corresponde al instructor.',wraplength=370).pack()
@@ -118,6 +121,7 @@ class Sistema:
                 if not ok:
                     raise RuntimeError('No se pudo leer la cámara.')
                 instante = time.monotonic()
+                fecha_frame = datetime.now(PERU)
                 r = modelo.predict(frame, imgsz=640, conf=.25, verbose=False)[0]
                 valores = dict.fromkeys(CLASES)
                 for caja in r.boxes:
@@ -125,7 +129,7 @@ class Sistema:
                     v = float(caja.conf.item())
                     if valores[clave] is None or v > valores[clave]:
                         valores[clave] = v
-                self.publicar(('frame',instante,r.plot(),valores))
+                self.publicar(('frame',instante,r.plot(),valores,fecha_frame))
         except Exception as exc:
             self.publicar(('error',str(exc)))
         finally:
@@ -174,13 +178,12 @@ class Sistema:
             return
         if not self.actual or self.registrado or time.monotonic()-self.actual[1]>5:
             return
-        _,_,frame,valores=self.actual
+        _,_,frame,valores,ahora=self.actual
         requeridos={k:v.get() for k,v in self.requeridos.items()}
         if not any(requeridos.values()):
             return
         if not messagebox.askyesno('Confirmar evaluación','¿La imagen muestra únicamente a la persona registrada, de cuerpo completo, y tiene autorización para guardar la evidencia?'):
             return
-        ahora=datetime.now()
         ident=ahora.strftime('%Y%m%d_%H%M%S')+'_'+uuid4().hex[:8]
         carpeta=BASE/'reportes'
         evidencia=carpeta/'capturas'/f'{ident}.jpg'
@@ -211,6 +214,7 @@ class Sistema:
         except OSError as exc:
             messagebox.showerror('Error al guardar',str(exc)+'\nSi el CSV está abierto en Excel, ciérrelo e intente nuevamente.')
             return
+        self.fecha_label.configure(text='Fecha de captura: '+ahora.strftime('%d/%m/%Y %H:%M:%S'))
         self.registrado=True
         self.entrada.configure(state='disabled')
         for widget in self.root.winfo_children():
@@ -244,12 +248,32 @@ class Sistema:
             messagebox.showinfo('Reporte final','Primero registre una evaluación.')
             return
         destino = filedialog.asksaveasfilename(defaultextension='.csv',
-            initialfile='Reporte_EPP_'+datetime.now().strftime('%Y-%m-%d')+'.csv',
-            filetypes=[('Archivo CSV','*.csv')])
+            initialfile='Reporte_EPP_'+datetime.now(PERU).strftime('%Y-%m-%d')+'.csv',
+            filetypes=[('Archivo CSV','*.csv'), ('Libro Excel','*.xlsx')])
         if not destino:
             return
         try:
-            if Path(destino).resolve() != REGISTRO.resolve():
+            if Path(destino).suffix.lower() == '.xlsx':
+                try:
+                    from openpyxl import Workbook
+                except ImportError:
+                    messagebox.showerror('Excel', 'Instale openpyxl: python -m pip install openpyxl')
+                    return
+                libro = Workbook()
+                hoja = libro.active
+                hoja.title = 'Evaluaciones EPP'
+                with REGISTRO.open(encoding='utf-8-sig', newline='') as f:
+                    for fila in csv.reader(f, delimiter=';'):
+                        hoja.append(fila)
+                        for celda in hoja[hoja.max_row]:
+                            celda.data_type = 's'
+                hoja.freeze_panes = 'D2'
+                hoja.auto_filter.ref = hoja.dimensions
+                hoja.column_dimensions['A'].width = 30
+                hoja.column_dimensions['B'].width = 30
+                hoja.column_dimensions['C'].width = 32
+                libro.save(destino)
+            elif Path(destino).resolve() != REGISTRO.resolve():
                 shutil.copyfile(REGISTRO,destino)
             messagebox.showinfo('Reporte final','Reporte exportado correctamente. Las fotografías originales permanecen en reportes/capturas.')
         except OSError as exc:
@@ -267,6 +291,7 @@ class Sistema:
         self.registrado=False
         self.entrada.configure(state='normal')
         self.nombre.set('')
+        self.fecha_label.configure(text='Fecha de captura: —')
         self.bloquear_checks(self.root,False)
         self.video.configure(image='',text='Esperando nueva imagen…')
         self.refrescar()
